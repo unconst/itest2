@@ -8,6 +8,8 @@ final class MPCManager: NSObject, ObservableObject {
     @Published var isAdvertising: Bool = false
     @Published var isBrowsing: Bool = false
     @Published var discoveredInfoByPeer: [MCPeerID: [String: String]] = [:]
+    @Published var currentGame: Game? = nil
+    @Published var startSignalGameId: UUID? = nil
 
     private let serviceType = "t2-game"
     private let myPeerID = MCPeerID(displayName: UIDevice.current.name)
@@ -20,6 +22,8 @@ final class MPCManager: NSObject, ObservableObject {
     private var advertiser: MCNearbyServiceAdvertiser?
     private var browser: MCNearbyServiceBrowser?
     private var isPeeringMode: Bool = false
+    private let encoder = JSONEncoder()
+    private let decoder = JSONDecoder()
 
     // Host
     func startHosting(gameId: UUID) {
@@ -48,6 +52,7 @@ final class MPCManager: NSObject, ObservableObject {
         advertiser?.startAdvertisingPeer()
         DispatchQueue.main.async { self.isAdvertising = true }
         AppLogger.log(.info, "MPC startHosting(game: \(game.kind.rawValue)) serviceType=\(serviceType) as=\(self.myPeerID.displayName)")
+        DispatchQueue.main.async { self.currentGame = game }
     }
 
     func stopHosting() {
@@ -82,6 +87,43 @@ final class MPCManager: NSObject, ObservableObject {
     func invite(_ host: MCPeerID) {
         guard let browser else { return }
         browser.invitePeer(host, to: session, withContext: nil, timeout: 10)
+    }
+
+    // MARK: Messaging
+    enum Message: Codable {
+        case gameDetails(Game)
+        case startGame(UUID)
+    }
+
+    private func send(_ message: Message, reliably: Bool = true) {
+        do {
+            let data = try encoder.encode(message)
+            guard !session.connectedPeers.isEmpty else { return }
+            try session.send(data, toPeers: session.connectedPeers, with: reliably ? .reliable : .unreliable)
+            AppLogger.log(.debug, "MPC send: \(messageSummary(message)) to=\(session.connectedPeers.count)")
+        } catch {
+            AppLogger.log(.error, "MPC send error: \(error.localizedDescription)")
+        }
+    }
+
+    private func messageSummary(_ message: Message) -> String {
+        switch message {
+        case .gameDetails(let g):
+            return "gameDetails(\(g.kind.rawValue))"
+        case .startGame(let id):
+            return "startGame(\(id))"
+        }
+    }
+    
+    func broadcastCurrentGameToPeers() {
+        guard let game = currentGame else { return }
+        send(.gameDetails(game))
+    }
+
+    func broadcastStart() {
+        guard let id = currentGame?.id else { return }
+        send(.startGame(id))
+        DispatchQueue.main.async { self.startSignalGameId = id }
     }
 
     // Peering (both advertise + browse)
@@ -133,10 +175,27 @@ extension MPCManager: MCSessionDelegate {
         DispatchQueue.main.async {
             self.sessionState = state
             self.connectedPeers = session.connectedPeers
+            if state == .connected {
+                // When a peer connects to us, if we have a game, share it.
+                self.broadcastCurrentGameToPeers()
+            }
         }
     }
 
-    func session(_ session: MCSession, didReceive data: Data, fromPeer peerID: MCPeerID) {}
+    func session(_ session: MCSession, didReceive data: Data, fromPeer peerID: MCPeerID) {
+        do {
+            let msg = try decoder.decode(Message.self, from: data)
+            AppLogger.log(.debug, "MPC recv: \(messageSummary(msg)) from=\(peerID.displayName)")
+            switch msg {
+            case .gameDetails(let game):
+                DispatchQueue.main.async { self.currentGame = game }
+            case .startGame(let id):
+                DispatchQueue.main.async { self.startSignalGameId = id }
+            }
+        } catch {
+            AppLogger.log(.error, "MPC decode error: \(error.localizedDescription)")
+        }
+    }
     func session(_ session: MCSession, didReceive stream: InputStream, withName streamName: String, fromPeer peerID: MCPeerID) {}
     func session(_ session: MCSession, didStartReceivingResourceWithName resourceName: String, fromPeer peerID: MCPeerID, with progress: Progress) {}
     func session(_ session: MCSession, didFinishReceivingResourceWithName resourceName: String, fromPeer peerID: MCPeerID, at localURL: URL?, withError error: Error?) {}

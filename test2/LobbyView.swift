@@ -9,6 +9,8 @@ struct LobbyView: View {
     @State private var playerTeams: [String: Team] = [:]
     @State private var playerLives: [String: Int] = [:]
     @State private var playerStarting: [String: StartingLocation] = [:]
+    @State private var navigateToStart: Bool = false
+    @State private var showStartConfirm: Bool = false
 
     var body: some View {
         List {
@@ -26,7 +28,7 @@ struct LobbyView: View {
                     Text(peer.displayName)
                 }
             }
-            if let game = game {
+            if let game = mpc.currentGame ?? game {
                 Section("Players") {
                     ForEach(players, id: \.self) { player in
                         NavigationLink {
@@ -82,17 +84,25 @@ struct LobbyView: View {
         .navigationTitle("Lobby")
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
-                if isHost, let game = game {
-                    NavigationLink("Start Game") {
-                        StartGameMapView(game: game)
-                    }
-                    .buttonStyle(.bordered)
+                if isHost, let game = mpc.currentGame ?? game {
+                    Button("Start Game") { showStartConfirm = true }
+                        .buttonStyle(.bordered)
                 }
             }
+        }
+        .alert("Start the game?", isPresented: $showStartConfirm) {
+            Button("Cancel", role: .cancel) {}
+            Button("Start", role: .destructive) { mpc.broadcastStart() }
+        } message: {
+            Text("All connected players will be moved to the game.")
         }
         .onAppear {
             if isHost, let game = game {
                 mpc.startHosting(game: game)
+            }
+            if !isHost {
+                // For joiners, clear any stale start signal
+                mpc.startSignalGameId = nil
             }
         }
         .onDisappear {
@@ -100,6 +110,19 @@ struct LobbyView: View {
                 mpc.stopHosting()
             }
         }
+        .onReceive(mpc.$currentGame) { _ in }
+        .onReceive(mpc.$startSignalGameId) { id in
+            guard let id, let g = mpc.currentGame ?? game, g.id == id else { return }
+            navigateToStart = true
+        }
+        .background(
+            Group {
+                if let g = mpc.currentGame ?? game {
+                    NavigationLink(destination: StartGameMapView(game: g), isActive: $navigateToStart) { EmptyView() }
+                        .hidden()
+                }
+            }
+        )
     }
 }
 

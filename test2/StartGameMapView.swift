@@ -8,6 +8,7 @@ struct StartGameMapView: View {
     let game: Game
 
     @State private var mapPosition: MapCameraPosition = .automatic
+    @State private var isSatellite: Bool = false
     @StateObject private var locationManager = LocationManager()
     // Battle Royal shrinking state
     @State private var battleRoyalRadiusMeters: CLLocationDistance? = nil
@@ -80,6 +81,11 @@ struct StartGameMapView: View {
                     .stroke(.green, lineWidth: 2)
             }
         }
+        .mapStyle(isSatellite ? .imagery(elevation: .realistic) : .standard(elevation: .realistic))
+        .overlay(alignment: .top) {
+            arrowView()
+                .padding(.top, 8)
+        }
         .onAppear {
             locationManager.requestWhenInUseAuthorization()
             centerInitialCamera()
@@ -121,6 +127,19 @@ struct StartGameMapView: View {
         }
         .onReceive(locationManager.$currentLocation) { location in
             guard let location else { return }
+            // During spawning, ignore OOB entirely
+            if playerState == .spawning {
+                // Spawning proximity check
+                if let spawnCoordinate {
+                    let distance = location.coordinate.distance(to: spawnCoordinate)
+                    AppLogger.log(.debug, String(format: "Spawn dist=%.2fm", distance))
+                    if distance <= 8 { // meters
+                        playerState = .alive
+                        AppLogger.log(.info, "Player state -> Alive")
+                    }
+                }
+                return
+            }
             // Out-of-bounds check against active map circle (supports shrinking BR)
             if playerState != .dead, let circle = activeCircle() {
                 let dMap = location.coordinate.distance(to: circle.center)
@@ -139,18 +158,12 @@ struct StartGameMapView: View {
                     AppLogger.log(.info, "State -> Alive (back inside)")
                 }
             }
-            // Spawning proximity check
-            if playerState == .spawning, let spawnCoordinate {
-                let distance = location.coordinate.distance(to: spawnCoordinate)
-                AppLogger.log(.debug, String(format: "Spawn dist=%.2fm", distance))
-                if distance <= 8 { // meters
-                    playerState = .alive
-                    AppLogger.log(.info, "Player state -> Alive")
-                }
-            }
         }
         .navigationTitle("Map")
         .toolbar {
+            ToolbarItem(placement: .topBarLeading) {
+                Button(isSatellite ? "Map" : "Sat") { isSatellite.toggle() }
+            }
             ToolbarItem(placement: .topBarTrailing) {
                 Button("Hit") { handleHit() }
                     .disabled(playerState == .dead)
@@ -217,9 +230,9 @@ struct StartGameMapView: View {
 private extension StartGameMapView {
     var playerStateColor: Color {
         switch playerState {
-        case .spawning: return .blue
+        case .spawning: return .yellow
         case .alive: return .green
-        case .outOfBounds: return .yellow
+        case .outOfBounds: return .red
         case .dead: return .gray
         }
     }
@@ -257,6 +270,7 @@ private extension StartGameMapView {
                 spawnCoordinate = nil
             }
             playerState = .spawning
+            outOfBoundsRemainingSeconds = nil
             AppLogger.log(.info, "Respawn -> Spawning (area available=\(area != nil))")
         }
     }
@@ -285,6 +299,31 @@ private extension StartGameMapView {
             return (area.center, r)
         }
         return (area.center, defaultRadius)
+    }
+
+    func arrowView() -> AnyView {
+        guard let user = locationManager.currentLocation else { return AnyView(EmptyView()) }
+        let target: CLLocationCoordinate2D? = {
+            if playerState == .spawning { return spawnCoordinate }
+            if playerState == .outOfBounds { return activeCircle()?.center }
+            return nil
+        }()
+        guard let target else { return AnyView(EmptyView()) }
+        let bearing = user.coordinate.bearing(to: target)
+        return AnyView(
+            HStack {
+                Spacer()
+                ZStack {
+                    Capsule().fill(.thinMaterial)
+                        .frame(width: 80, height: 44)
+                    Image(systemName: "arrow.up.circle.fill")
+                        .font(.title2)
+                        .foregroundStyle(.primary)
+                        .rotationEffect(.degrees(bearing))
+                }
+                Spacer()
+            }
+        )
     }
 }
 

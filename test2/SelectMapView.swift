@@ -7,6 +7,7 @@ struct SelectMapView: View {
 
     @StateObject private var locationManager = LocationManager()
     @State private var mapPosition: MapCameraPosition = .automatic
+    @State private var isSatellite: Bool = false
 
     @State private var centerCoordinate: CLLocationCoordinate2D?
     @State private var perimeterCoordinate: CLLocationCoordinate2D?
@@ -52,7 +53,7 @@ struct SelectMapView: View {
                             .stroke(tint, lineWidth: 2)
                     }
                 }
-                .mapStyle(.standard(elevation: .realistic))
+                .mapStyle(isSatellite ? .imagery(elevation: .realistic) : .standard(elevation: .realistic))
                 .onAppear {
                     AppLogger.log(.info, "SelectMapView appear")
                     if let initial {
@@ -122,14 +123,17 @@ struct SelectMapView: View {
                 Button("Back") { dismiss() }
             }
             ToolbarItem(placement: .topBarTrailing) {
-                if isDrawing {
-                    Button("Cancel") {
-                        isDrawing = false
-                        centerCoordinate = nil
-                        perimeterCoordinate = nil
+                HStack(spacing: 12) {
+                    Button(isSatellite ? "Map" : "Sat") { isSatellite.toggle() }
+                    if isDrawing {
+                        Button("Cancel") {
+                            isDrawing = false
+                            centerCoordinate = nil
+                            perimeterCoordinate = nil
+                        }
+                    } else {
+                        Button("Draw Area") { isDrawing = true }
                     }
-                } else {
-                    Button("Draw Area") { isDrawing = true }
                 }
             }
         }
