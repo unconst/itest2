@@ -121,46 +121,31 @@ struct CreateGameView: View {
                     }
                 }
             }
-            Section("Domination Timing") {
-                if builder.kind == .domination {
-                    TextField(
-                        "Domination Game Time (min)",
-                        text: Binding(
-                            get: { String(builder.gameTimeMinutes) },
-                            set: { builder.gameTimeMinutes = Int($0) ?? 0 }
-                        )
+            Section("Timing") {
+                TextField(
+                    "Start Time (s)",
+                    text: Binding(
+                        get: { String(builder.startTimeSeconds) },
+                        set: { builder.startTimeSeconds = Int($0) ?? 0 }
                     )
-                    .keyboardType(.numberPad)
-                    TextField(
-                        "Domination Spawn Time (s)",
-                        text: Binding(
-                            get: { String(builder.spawnTimeSeconds) },
-                            set: { builder.spawnTimeSeconds = Int($0) ?? 0 }
-                        )
+                )
+                .keyboardType(.numberPad)
+                TextField(
+                    "Game Time (min)",
+                    text: Binding(
+                        get: { String(builder.gameTimeMinutes) },
+                        set: { builder.gameTimeMinutes = Int($0) ?? 0 }
                     )
-                    .keyboardType(.numberPad)
-                }
-            }
-
-            Section("Battle Royal Timing") {
-                if builder.kind == .battleRoyal {
-                    TextField(
-                        "Battle Royal Game Time (min)",
-                        text: Binding(
-                            get: { String(builder.gameTimeMinutes) },
-                            set: { builder.gameTimeMinutes = Int($0) ?? 0 }
-                        )
+                )
+                .keyboardType(.numberPad)
+                TextField(
+                    "Spawn Time (s)",
+                    text: Binding(
+                        get: { String(builder.spawnTimeSeconds) },
+                        set: { builder.spawnTimeSeconds = Int($0) ?? 0 }
                     )
-                    .keyboardType(.numberPad)
-                    TextField(
-                        "Battle Royal Spawn Time (s)",
-                        text: Binding(
-                            get: { String(builder.spawnTimeSeconds) },
-                            set: { builder.spawnTimeSeconds = Int($0) ?? 0 }
-                        )
-                    )
-                    .keyboardType(.numberPad)
-                }
+                )
+                .keyboardType(.numberPad)
             }
         }
         .navigationTitle("Create Game")

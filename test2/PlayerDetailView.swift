@@ -45,10 +45,10 @@ struct PlayerDetailView: View {
     private func options() -> [StartingLocation] {
         var opts: [StartingLocation] = []
         switch game.details {
-        case .battleRoyal(let speed, _, _, let map):
+        case .battleRoyal(let speed, _, _, _, let map):
             _ = speed // unused; just pattern binding
             if map != nil { opts.append(.map) }
-        case .domination(let locations, _, _, let map, let redSpawn, let blueSpawn, let sites):
+        case .domination(let locations, _, _, _, let map, let redSpawn, let blueSpawn, let sites):
             _ = locations // unused; just pattern binding
             if map != nil { opts.append(.map) }
             if redSpawn != nil { opts.append(.redSpawn) }
@@ -63,7 +63,7 @@ struct PlayerDetailView: View {
 
 #Preview {
     NavigationStack {
-        PlayerDetailView(player: "bob", team: .constant(.red), lives: .constant(3), game: Game(kind: .battleRoyal, details: .battleRoyal(speed: 5, spawnTime: 0, gameTimeMinutes: 0, map: nil)), starting: .constant(nil))
+        PlayerDetailView(player: "bob", team: .constant(.red), lives: .constant(3), game: Game(kind: .battleRoyal, details: .battleRoyal(speed: 5, spawnTime: 0, startTime: 0, gameTimeMinutes: 0, map: nil)), starting: .constant(nil))
     }
     .environmentObject(MPCManager())
 }

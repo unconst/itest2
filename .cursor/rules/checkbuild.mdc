@@ -1,0 +1,5 @@
+---
+description: always compile/build this xcode project before finishing a task
+globs:
+alwaysApply: true
+---

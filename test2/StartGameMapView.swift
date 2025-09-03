@@ -7,6 +7,9 @@ import SwiftUI
 struct StartGameMapView: View {
     let game: Game
 
+    @State private var navigateToAfter: Bool = false
+    @State private var afterStats: GameStats? = nil
+
     @State private var mapPosition: MapCameraPosition = .automatic
     @State private var isSatellite: Bool = false
     @StateObject private var locationManager = LocationManager()
@@ -14,6 +17,8 @@ struct StartGameMapView: View {
     @State private var battleRoyalRadiusMeters: CLLocationDistance? = nil
     @State private var battleRoyalSpeedMetersPerSecond: Double = 0
     @State private var battleRoyalTimer = Timer.publish(every: 1.0, on: .main, in: .common).autoconnect()
+    // High-frequency UI tick for ms overlays & throbs
+    @State private var uiTick = Timer.publish(every: 0.05, on: .main, in: .common).autoconnect()
     // Player state
     @State private var playerState: PlayerState = .spawning
     // Spawn point inside selected spawn area
@@ -21,7 +26,18 @@ struct StartGameMapView: View {
     // HUD state
     @State private var elapsedSeconds: Int = 0
     @State private var lives: Int = 3
-    @State private var outOfBoundsRemainingSeconds: Int? = nil
+    // OOB deadline
+    @State private var oobDeadline: Date? = nil
+    // Spawn gating
+    @State private var spawnAvailableAt: Date? = nil
+    @State private var isFirstSpawn: Bool = true
+    // OOB throb overlay
+    @State private var oobPulseOpacity: Double = 0.0
+    @State private var lastOobWholeSecond: Int? = nil
+    // Leave game
+    @EnvironmentObject private var mpc: MPCManager
+    @Environment(\.dismiss) private var dismiss
+    @State private var showLeaveConfirm: Bool = false
 
     private struct OverlayItem: Identifiable, Hashable {
         let title: String
@@ -35,9 +51,9 @@ struct StartGameMapView: View {
 
     private var overlays: [OverlayItem] {
         switch game.details {
-        case let .battleRoyal(_, _, _, map):
+        case let .battleRoyal(_, _, _, _, map):
             return map.map { [OverlayItem(title: "Map", area: $0)] } ?? []
-        case let .domination(_, _, _, map, redSpawn, blueSpawn, sites):
+        case let .domination(_, _, _, _, map, redSpawn, blueSpawn, sites):
             var items: [OverlayItem] = []
             if let map { items.append(OverlayItem(title: "Map", area: map)) }
             if let redSpawn { items.append(OverlayItem(title: "Red Spawn", area: redSpawn)) }
@@ -50,48 +66,37 @@ struct StartGameMapView: View {
     }
 
     var body: some View {
-        Map(position: $mapPosition, selection: .constant(nil)) {
-            UserAnnotation()
-            if let item = overlays.first {
-                Marker(item.title, coordinate: item.area.center)
-                    .tint(.blue)
-                let defaultRadius = item.area.center.distance(to: item.area.perimeter)
-                let radius: CLLocationDistance = {
-                    if case .battleRoyal = game.details {
-                        return battleRoyalRadiusMeters ?? defaultRadius
-                    }
-                    return defaultRadius
-                }()
-                MapCircle(center: item.area.center, radius: radius)
-                    .foregroundStyle(.blue.opacity(0.15))
-                    .stroke(.blue, lineWidth: 2)
+        let item = overlays.first
+        let computedRadius: CLLocationDistance? = {
+            guard let item else { return nil }
+            let defaultRadius = item.area.center.distance(to: item.area.perimeter)
+            if case .battleRoyal = game.details {
+                return battleRoyalRadiusMeters ?? defaultRadius
             }
-            if playerState == .spawning, let spawnCoordinate {
-                Marker("Spawn", coordinate: spawnCoordinate)
-                    .tint(.green)
-                // 8m bounding box around spawn
-                let halfSide: Double = 8.0
-                let bottomLeft = offsetCoordinate(from: spawnCoordinate, metersEast: -halfSide, metersNorth: -halfSide)
-                let bottomRight = offsetCoordinate(from: spawnCoordinate, metersEast: halfSide, metersNorth: -halfSide)
-                let topRight = offsetCoordinate(from: spawnCoordinate, metersEast: halfSide, metersNorth: halfSide)
-                let topLeft = offsetCoordinate(from: spawnCoordinate, metersEast: -halfSide, metersNorth: halfSide)
-                let rectCoords: [CLLocationCoordinate2D] = [bottomLeft, bottomRight, topRight, topLeft, bottomLeft]
-                MapPolygon(coordinates: rectCoords)
-                    .foregroundStyle(.green.opacity(0.12))
-                    .stroke(.green, lineWidth: 2)
-            }
-        }
+            return defaultRadius
+        }()
+
+        mapLayer(item: item, radius: computedRadius)
         .mapStyle(isSatellite ? .imagery(elevation: .realistic) : .standard(elevation: .realistic))
         .overlay(alignment: .top) {
             arrowView()
                 .padding(.top, 8)
+        }
+        .overlay(alignment: .center) {
+            centerOverlay()
+        }
+        .overlay {
+            if playerState == .outOfBounds {
+                Color.red.opacity(oobPulseOpacity)
+                    .ignoresSafeArea()
+            }
         }
         .onAppear {
             locationManager.requestWhenInUseAuthorization()
             centerInitialCamera()
             elapsedSeconds = 0
             // Initialize shrinking for Battle Royal
-            if case let .battleRoyal(speed, _, _, map) = game.details, let map {
+            if case let .battleRoyal(speed, _, _, _, map) = game.details, let map {
                 battleRoyalSpeedMetersPerSecond = Double(speed)
                 battleRoyalRadiusMeters = map.center.distance(to: map.perimeter)
                 AppLogger.log(.info, "BattleRoyal start: speed=\(battleRoyalSpeedMetersPerSecond), radius=\(battleRoyalRadiusMeters ?? -1)")
@@ -104,19 +109,21 @@ struct StartGameMapView: View {
                     AppLogger.log(.info, String(format: "Spawn chosen: lat=%.5f lon=%.5f", s.latitude, s.longitude))
                 }
             }
+            // Configure initial spawn availability using startTime for first spawn
+            let delay = spawnDelaySeconds(firstSpawn: true)
+            if delay > 0 {
+                spawnAvailableAt = Date().addingTimeInterval(TimeInterval(delay))
+            } else {
+                spawnAvailableAt = Date()
+            }
         }
         .onReceive(battleRoyalTimer) { _ in
             // Global tick for HUD
             elapsedSeconds += 1
-            if playerState == .outOfBounds {
-                if let remaining = outOfBoundsRemainingSeconds, remaining > 0 {
-                    outOfBoundsRemainingSeconds = remaining - 1
-                    if outOfBoundsRemainingSeconds == 0 {
-                        AppLogger.log(.info, "OOB timeout -> consuming a life")
-                        handleHit()
-                        outOfBoundsRemainingSeconds = nil
-                    }
-                }
+            // End game on timer
+            let total = gameTotalSeconds()
+            if total > 0 && elapsedSeconds >= total && !navigateToAfter {
+                endGame(reason: .timeUp)
             }
         }
         .onReceive(battleRoyalTimer) { _ in
@@ -125,16 +132,40 @@ struct StartGameMapView: View {
             battleRoyalRadiusMeters = max(0, current - battleRoyalSpeedMetersPerSecond)
             AppLogger.log(.debug, "Tick: radius=\(battleRoyalRadiusMeters ?? -1)")
         }
+        .onReceive(uiTick) { _ in
+            // OOB enforcement on ms granularity and red throb each second
+            if playerState == .outOfBounds, let deadline = oobDeadline {
+                let remainingMs = max(0, Int(deadline.timeIntervalSinceNow * 1000))
+                let whole = Int(ceil(Double(remainingMs) / 1000.0))
+                if lastOobWholeSecond != whole {
+                    lastOobWholeSecond = whole
+                    withAnimation(.easeOut(duration: 0.2)) { oobPulseOpacity = 0.35 }
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
+                        withAnimation(.easeIn(duration: 0.35)) { oobPulseOpacity = 0.0 }
+                    }
+                }
+                if remainingMs == 0 {
+                    AppLogger.log(.info, "OOB timeout -> consuming a life")
+                    handleHit()
+                    oobDeadline = nil
+                    lastOobWholeSecond = nil
+                }
+            }
+        }
         .onReceive(locationManager.$currentLocation) { location in
             guard let location else { return }
             // During spawning, ignore OOB entirely
             if playerState == .spawning {
-                // Spawning proximity check
-                if let spawnCoordinate {
-                    let distance = location.coordinate.distance(to: spawnCoordinate)
-                    AppLogger.log(.debug, String(format: "Spawn dist=%.2fm", distance))
-                    if distance <= 8 { // meters
+                // Spawn rule: must be inside the spawn zone AND timer elapsed
+                if let area = computeSpawnArea() ?? overlays.first?.area {
+                    let radius = area.center.distance(to: area.perimeter)
+                    let d = location.coordinate.distance(to: area.center)
+                    let inside = d <= radius
+                    let canSpawnNow = (spawnAvailableAt ?? Date()) <= Date()
+                    AppLogger.log(.debug, String(format: "Spawn zone d=%.1f r=%.1f inside=%@ canSpawn=%@", d, radius, inside ? "Y" : "N", canSpawnNow ? "Y" : "N"))
+                    if inside && canSpawnNow {
                         playerState = .alive
+                        isFirstSpawn = false
                         AppLogger.log(.info, "Player state -> Alive")
                     }
                 }
@@ -147,27 +178,39 @@ struct StartGameMapView: View {
                 if !inside {
                     if playerState != .outOfBounds {
                         playerState = .outOfBounds
-                        outOfBoundsRemainingSeconds = 15
+                        oobDeadline = Date().addingTimeInterval(15)
+                        lastOobWholeSecond = nil
                         AppLogger.log(.info, String(format: "State -> OutOfBounds (d=%.1f r=%.1f)", dMap, circle.radius))
                     }
                     return
                 } else if playerState == .outOfBounds {
                     // Back inside map
                     playerState = .alive
-                    outOfBoundsRemainingSeconds = nil
+                    oobDeadline = nil
+                    lastOobWholeSecond = nil
                     AppLogger.log(.info, "State -> Alive (back inside)")
                 }
             }
         }
-        .navigationTitle("Map")
+        .navigationBarBackButtonHidden(true)
         .toolbar {
             ToolbarItem(placement: .topBarLeading) {
                 Button(isSatellite ? "Map" : "Sat") { isSatellite.toggle() }
             }
             ToolbarItem(placement: .topBarTrailing) {
-                Button("Hit") { handleHit() }
-                    .disabled(playerState == .dead)
+                HStack(spacing: 12) {
+                    Button("Hit") { handleHit() }
+                        .disabled(playerState == .dead)
+                    Button("Leave") { showLeaveConfirm = true }
+                        .foregroundStyle(.red)
+                }
             }
+        }
+        .alert("Leave the game?", isPresented: $showLeaveConfirm) {
+            Button("No", role: .cancel) {}
+            Button("Yes", role: .destructive) { endGame(reason: .left) }
+        } message: {
+            Text("You will disconnect from the current game.")
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             VStack(spacing: 6) {
@@ -175,9 +218,6 @@ struct StartGameMapView: View {
                     Text("Time: \(elapsedTimeString)")
                     if let dist = spawnDistanceString {
                         Text("Dist: \(dist)")
-                    }
-                    if let oob = outOfBoundsRemainingSeconds, playerState == .outOfBounds {
-                        Text("OOB: \(oob)s").bold()
                     }
                     Spacer()
                     Text("Lives: \(lives)")
@@ -190,6 +230,14 @@ struct StartGameMapView: View {
             .padding(.horizontal)
             .background(playerStateColor)
         }
+        .background(
+            Group {
+                if let stats = afterStats {
+                    NavigationLink(destination: AfterGameView(stats: stats, game: game), isActive: $navigateToAfter) { EmptyView() }
+                        .hidden()
+                }
+            }
+        )
     }
 
     private func centerInitialCamera() {
@@ -244,9 +292,10 @@ private extension StartGameMapView {
     }
 
     var spawnDistanceString: String? {
-        guard playerState == .spawning, let spawnCoordinate,
-              let location = locationManager.currentLocation else { return nil }
-        let d = location.coordinate.distance(to: spawnCoordinate)
+        guard playerState == .spawning,
+              let location = locationManager.currentLocation,
+              let area = computeSpawnArea() ?? overlays.first?.area else { return nil }
+        let d = location.coordinate.distance(to: area.center)
         if d >= 1000 {
             return String(format: "%.2f km", d / 1000)
         } else {
@@ -261,6 +310,7 @@ private extension StartGameMapView {
         if lives == 0 {
             playerState = .dead
             AppLogger.log(.info, "Player state -> Dead")
+            endGame(reason: .dead)
         } else {
             // Prefer specific spawn area; fall back to first overlay area; if none, still go to Spawning
             let area = computeSpawnArea() ?? overlays.first?.area
@@ -270,16 +320,21 @@ private extension StartGameMapView {
                 spawnCoordinate = nil
             }
             playerState = .spawning
-            outOfBoundsRemainingSeconds = nil
+            oobDeadline = nil
+            lastOobWholeSecond = nil
+            // Set respawn availability using spawnTime (firstSpawn=false)
+            let delay = spawnDelaySeconds(firstSpawn: false)
+            if delay > 0 { spawnAvailableAt = Date().addingTimeInterval(TimeInterval(delay)) }
+            else { spawnAvailableAt = Date() }
             AppLogger.log(.info, "Respawn -> Spawning (area available=\(area != nil))")
         }
     }
 
     func computeSpawnArea() -> GameMap? {
         switch game.details {
-        case let .battleRoyal(_, _, _, map):
+        case let .battleRoyal(_, _, _, _, map):
             return map
-        case let .domination(_, _, _, map, redSpawn, blueSpawn, sites):
+        case let .domination(_, _, _, _, map, redSpawn, blueSpawn, sites):
             // Without player/team context, prefer a spawn area if present
             if let redSpawn { return redSpawn }
             if let blueSpawn { return blueSpawn }
@@ -325,11 +380,108 @@ private extension StartGameMapView {
             }
         )
     }
+
+    func centerOverlay() -> some View {
+        VStack {
+            if playerState == .spawning {
+                let ms = spawnRemainingMs() ?? 0
+                Text(msToSecondsString(ms))
+                    .font(.system(size: 56, weight: .bold, design: .rounded))
+                    .foregroundStyle(.white)
+                    .padding(12)
+                    .background(.black.opacity(0.6))
+                    .clipShape(RoundedRectangle(cornerRadius: 12))
+            } else if playerState == .outOfBounds, let ms = oobRemainingMs(), ms > 0 {
+                Text(msToSecondsString(ms))
+                    .font(.system(size: 56, weight: .bold, design: .rounded))
+                    .foregroundStyle(.white)
+                    .padding(12)
+                    .background(Color.red.opacity(0.7))
+                    .clipShape(RoundedRectangle(cornerRadius: 12))
+            }
+        }
+    }
+
+    func spawnDelaySeconds(firstSpawn: Bool) -> Int {
+        switch game.details {
+        case let .battleRoyal(_, spawnTime, startTime, _, _):
+            return firstSpawn ? startTime : spawnTime
+        case let .domination(_, spawnTime, startTime, _, _, _, _, _):
+            return firstSpawn ? startTime : spawnTime
+        }
+    }
+
+    func spawnRemainingMs() -> Int? {
+        guard playerState == .spawning, let availableAt = spawnAvailableAt else { return nil }
+        let ms = max(0, Int(availableAt.timeIntervalSinceNow * 1000))
+        return ms
+    }
+
+    func oobRemainingMs() -> Int? {
+        guard playerState == .outOfBounds, let deadline = oobDeadline else { return nil }
+        let ms = max(0, Int(deadline.timeIntervalSinceNow * 1000))
+        return ms
+    }
+
+    func msToSecondsString(_ ms: Int) -> String {
+        let seconds = ms / 1000
+        let millis = ms % 1000
+        return String(format: "%d.%03d", seconds, millis)
+    }
+
+    func gameTotalSeconds() -> Int {
+        switch game.details {
+        case let .battleRoyal(_, _, _, gameTimeMinutes, _):
+            return max(0, gameTimeMinutes * 60)
+        case let .domination(_, _, _, gameTimeMinutes, _, _, _, _):
+            return max(0, gameTimeMinutes * 60)
+        }
+    }
+
+    func endGame(reason: GameEndReason) {
+        mpc.leaveGame()
+        let stats = GameStats(kind: game.kind,
+                              endReason: reason,
+                              elapsedSeconds: elapsedSeconds,
+                              livesRemaining: lives,
+                              dateEnded: Date())
+        self.afterStats = stats
+        self.navigateToAfter = true
+    }
+
+    @ViewBuilder
+    private func mapLayer(item: OverlayItem?, radius: CLLocationDistance?) -> some View {
+        Map(position: $mapPosition, selection: .constant(nil)) {
+            UserAnnotation()
+            if let item {
+                Marker(item.title, coordinate: item.area.center)
+                    .tint(.blue)
+                if let r = radius {
+                    MapCircle(center: item.area.center, radius: r)
+                        .foregroundStyle(.blue.opacity(0.15))
+                        .stroke(.blue, lineWidth: 2)
+                }
+            }
+            if playerState == .spawning, let spawnCoordinate {
+                Marker("Spawn", coordinate: spawnCoordinate)
+                    .tint(.green)
+                let halfSide: Double = 8.0
+                let bottomLeft = offsetCoordinate(from: spawnCoordinate, metersEast: -halfSide, metersNorth: -halfSide)
+                let bottomRight = offsetCoordinate(from: spawnCoordinate, metersEast: halfSide, metersNorth: -halfSide)
+                let topRight = offsetCoordinate(from: spawnCoordinate, metersEast: halfSide, metersNorth: halfSide)
+                let topLeft = offsetCoordinate(from: spawnCoordinate, metersEast: -halfSide, metersNorth: halfSide)
+                let rectCoords: [CLLocationCoordinate2D] = [bottomLeft, bottomRight, topRight, topLeft, bottomLeft]
+                MapPolygon(coordinates: rectCoords)
+                    .foregroundStyle(.green.opacity(0.12))
+                    .stroke(.green, lineWidth: 2)
+            }
+        }
+    }
 }
 
 #Preview {
     NavigationStack {
-        StartGameMapView(game: Game(kind: .battleRoyal, details: .battleRoyal(speed: 5, spawnTime: 0, gameTimeMinutes: 0, map: nil)))
+        StartGameMapView(game: Game(kind: .battleRoyal, details: .battleRoyal(speed: 5, spawnTime: 0, startTime: 0, gameTimeMinutes: 0, map: nil)))
     }
     .environmentObject(MPCManager())
 }

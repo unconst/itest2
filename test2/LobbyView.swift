@@ -129,7 +129,7 @@ struct LobbyView: View {
 
 #Preview {
     NavigationStack {
-        LobbyView(game: Game(kind: .battleRoyal, details: .battleRoyal(speed: 5, spawnTime: 0, gameTimeMinutes: 0, map: nil)), isHost: true)
+        LobbyView(game: Game(kind: .battleRoyal, details: .battleRoyal(speed: 5, spawnTime: 0, startTime: 0, gameTimeMinutes: 0, map: nil)), isHost: true)
             .environmentObject(MPCManager())
     }
 }

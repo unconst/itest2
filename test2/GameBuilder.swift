@@ -10,6 +10,7 @@ final class GameBuilder: ObservableObject {
                 speedText = ""
                 locationsText = ""
                 spawnTimeSeconds = 0
+                startTimeSeconds = 0
                 gameTimeMinutes = 0
                 map = nil
                 redSpawn = nil
@@ -24,6 +25,7 @@ final class GameBuilder: ObservableObject {
     @Published var locationsText: String = ""
     // Common
     @Published var spawnTimeSeconds: Int = 0
+    @Published var startTimeSeconds: Int = 0
     @Published var gameTimeMinutes: Int = 0
     // Shared
     @Published var map: GameMap? = nil
@@ -53,7 +55,7 @@ final class GameBuilder: ObservableObject {
         switch kind {
         case .battleRoyal:
             guard let speed = Int(speedText) else { return nil }
-            return Game(kind: .battleRoyal, details: .battleRoyal(speed: speed, spawnTime: spawnTimeSeconds, gameTimeMinutes: gameTimeMinutes, map: map))
+            return Game(kind: .battleRoyal, details: .battleRoyal(speed: speed, spawnTime: spawnTimeSeconds, startTime: startTimeSeconds, gameTimeMinutes: gameTimeMinutes, map: map))
         case .domination:
             guard let locations = Int(locationsText) else { return nil }
             // Ensure sites array size matches locations count
@@ -64,7 +66,7 @@ final class GameBuilder: ObservableObject {
             } else if sizedSites.count > count {
                 sizedSites = Array(sizedSites.prefix(count))
             }
-            return Game(kind: .domination, details: .domination(locations: locations, spawnTime: spawnTimeSeconds, gameTimeMinutes: gameTimeMinutes, map: map, redSpawn: redSpawn, blueSpawn: blueSpawn, sites: sizedSites))
+            return Game(kind: .domination, details: .domination(locations: locations, spawnTime: spawnTimeSeconds, startTime: startTimeSeconds, gameTimeMinutes: gameTimeMinutes, map: map, redSpawn: redSpawn, blueSpawn: blueSpawn, sites: sizedSites))
         }
     }
 
@@ -73,6 +75,7 @@ final class GameBuilder: ObservableObject {
         speedText = ""
         locationsText = ""
         spawnTimeSeconds = 0
+        startTimeSeconds = 0
         gameTimeMinutes = 0
         map = nil
         mapColor = .blue

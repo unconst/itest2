@@ -126,6 +126,16 @@ final class MPCManager: NSObject, ObservableObject {
         DispatchQueue.main.async { self.startSignalGameId = id }
     }
 
+    func leaveGame() {
+        stopHosting()
+        stopBrowsing()
+        DispatchQueue.main.async {
+            self.currentGame = nil
+            self.startSignalGameId = nil
+            self.connectedPeers = []
+        }
+    }
+
     // Peering (both advertise + browse)
     func startPeering() {
         stopHosting()
@@ -162,10 +172,10 @@ final class MPCManager: NSObject, ObservableObject {
     
     private func summarize(_ game: Game) -> String {
         switch game.details {
-        case let .battleRoyal(speed, _, gameTimeMinutes, _):
-            return "Battle Royal • speed \(speed) • \(gameTimeMinutes)m"
-        case let .domination(locations, _, gameTimeMinutes, _, _, _, _):
-            return "Domination • sites \(locations) • \(gameTimeMinutes)m"
+        case let .battleRoyal(speed, _, startTime, gameTimeMinutes, _):
+            return "Battle Royal • speed \(speed) • start \(startTime)s • \(gameTimeMinutes)m"
+        case let .domination(locations, _, startTime, gameTimeMinutes, _, _, _, _):
+            return "Domination • sites \(locations) • start \(startTime)s • \(gameTimeMinutes)m"
         }
     }
 }

@@ -189,7 +189,7 @@
 					CFEB74062E56B5CB0040A14F = {
 						CreatedOnToolsVersion = 16.4;
 						SystemCapabilities = {
-							"com.apple.developer.networking.multicast" = {
+							com.apple.developer.networking.multicast = {
 								enabled = 1;
 							};
 						};
