@@ -65,6 +65,7 @@ struct PlayerDetailView: View {
     NavigationStack {
         PlayerDetailView(player: "bob", team: .constant(.red), lives: .constant(3), game: Game(kind: .battleRoyal, details: .battleRoyal(speed: 5, spawnTime: 0, gameTimeMinutes: 0, map: nil)), starting: .constant(nil))
     }
+    .environmentObject(MPCManager())
 }
 
 

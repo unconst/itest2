@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>NSAppTransportSecurity</key>
+	<dict/>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>Local network is used to discover and connect to nearby players.</string>
+	<key>NSBonjourServices</key>
+	<array>
+		<string>_t2-game._tcp</string>
+	</array>
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>Location is used to center the map for selecting a play area.</string>
+</dict>
+</plist>

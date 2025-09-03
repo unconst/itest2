@@ -29,9 +29,22 @@
 		CFEB741E2E56B5CC0040A14F /* test2UITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = test2UITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
+/* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
+		CF9D23852E67AC6C002A7AE0 /* Exceptions for "test2" folder in "test2" target */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				Info.plist,
+			);
+			target = CFEB74062E56B5CB0040A14F /* test2 */;
+		};
+/* End PBXFileSystemSynchronizedBuildFileExceptionSet section */
+
 /* Begin PBXFileSystemSynchronizedRootGroup section */
 		CFEB74092E56B5CB0040A14F /* test2 */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
+			exceptions = (
+				CF9D23852E67AC6C002A7AE0 /* Exceptions for "test2" folder in "test2" target */,
+			);
 			path = test2;
 			sourceTree = "<group>";
 		};
@@ -175,6 +188,11 @@
 				TargetAttributes = {
 					CFEB74062E56B5CB0040A14F = {
 						CreatedOnToolsVersion = 16.4;
+						SystemCapabilities = {
+							"com.apple.developer.networking.multicast" = {
+								enabled = 1;
+							};
+						};
 					};
 					CFEB74132E56B5CC0040A14F = {
 						CreatedOnToolsVersion = 16.4;
@@ -400,6 +418,9 @@
 				DEVELOPMENT_TEAM = 25SCF3Q2AK;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = test2/Info.plist;
+				INFOPLIST_KEY_NSBonjourServices = "_t2-game._tcp";
+				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Local network is used to discover and connect to nearby players.";
 				INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "Location is used to center the map for selecting a play area.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
@@ -429,6 +450,9 @@
 				DEVELOPMENT_TEAM = 25SCF3Q2AK;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = test2/Info.plist;
+				INFOPLIST_KEY_NSBonjourServices = "_t2-game._tcp";
+				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Local network is used to discover and connect to nearby players.";
 				INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "Location is used to center the map for selecting a play area.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;

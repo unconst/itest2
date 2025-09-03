@@ -25,6 +25,7 @@ struct GameTypeView: View {
     NavigationStack {
         GameTypeView()
             .environmentObject(GameBuilder())
+            .environmentObject(MPCManager())
     }
 }
 

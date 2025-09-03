@@ -170,7 +170,7 @@ struct CreateGameView: View {
             ToolbarItem(placement: .topBarTrailing) {
                 NavigationLink("Lobby") {
                     if let game = builder.buildGame() {
-                        LobbyView(game: game)
+                        LobbyView(game: game, isHost: true)
                     }
                 }
                 .disabled(!builder.canBuildGame)
@@ -253,6 +253,7 @@ private extension CreateGameView {
     NavigationStack {
         CreateGameView(gameType: "Battle Royal")
             .environmentObject(GameBuilder())
+            .environmentObject(MPCManager())
     }
 }
 

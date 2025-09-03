@@ -292,6 +292,7 @@ private extension StartGameMapView {
     NavigationStack {
         StartGameMapView(game: Game(kind: .battleRoyal, details: .battleRoyal(speed: 5, spawnTime: 0, gameTimeMinutes: 0, map: nil)))
     }
+    .environmentObject(MPCManager())
 }
 
 

@@ -199,6 +199,7 @@ struct SelectMapView: View {
     NavigationStack {
         SelectMapView(initial: nil, tint: .blue) { _ in }
     }
+    .environmentObject(MPCManager())
 }
 
 // MARK: - Snapshot Preview
